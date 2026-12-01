@@ -81,6 +81,39 @@ class PlatformTests(unittest.TestCase):
         finally:
             demo_files.ROOT = old_root
 
+    def test_employee_file_requires_admin_approval_and_role(self):
+        old_root = demo_files.ROOT
+        demo_files.ROOT = Path(self.tmp.name) / "content"
+        try:
+            source = Path(self.tmp.name) / "report.txt"
+            source.write_text("Рабочий отчёт", encoding="utf-8")
+            employee = data.add_employee(self.db, "Алексей", approved=True)
+            session = data.start_session(self.db, employee)
+            request_id = data.add_file(self.db, source, owner_id=employee)
+            self.assertEqual(len(data.file_requests(self.db)), 1)
+            self.assertIsNone(data.item(f"upload/{request_id}", self.db))
+            with self.assertRaises(PermissionError):
+                data.open_file(self.db, session, f"upload/{request_id}")
+            admin_db = data.connect()
+            try:
+                data.decide_file(admin_db, request_id, True, 'worker')
+                self.assertFalse(data.can_open(self.db, employee, f"upload/{request_id}"))
+                data.approve(admin_db, employee, 'worker')
+                self.assertEqual(demo_files.preview_text(f"upload/{request_id}", self.db), "Рабочий отчёт")
+                data.open_file(self.db, session, f"upload/{request_id}")
+                self.assertEqual(data.item(f"upload/{request_id}", admin_db)['level'], 'Средний')
+                self.assertEqual(len(data.file_requests(admin_db)), 0)
+                admin_file = data.add_file(admin_db, "Новая папка", role='admin', directory=True)
+                self.assertTrue(demo_files.path_for(f"upload/{admin_file}", admin_db).is_dir())
+                self.assertFalse(data.can_open(self.db, employee, f"upload/{admin_file}"))
+                denied = data.add_file(admin_db, source, owner_id=employee)
+                data.decide_file(admin_db, denied, False)
+                self.assertIsNone(data.item(f"upload/{denied}", self.db))
+            finally:
+                admin_db.close()
+        finally:
+            demo_files.ROOT = old_root
+
 
 if __name__ == "__main__":
     unittest.main()

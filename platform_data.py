@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
+import shutil
+import uuid
 
 import deep_vision as vision
 
@@ -49,25 +51,41 @@ def connect():
             at TEXT NOT NULL,
             read_at TEXT
         );
+        CREATE TABLE IF NOT EXISTS uploaded_files (
+            id INTEGER PRIMARY KEY,
+            filename TEXT NOT NULL,
+            stored_name TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL,
+            role TEXT NOT NULL,
+            owner_id INTEGER REFERENCES users(id),
+            status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected')),
+            created_at TEXT NOT NULL
+        );
     """)
     db.commit()
     return db
 
 
-def catalog():
-    return [
+def catalog(db=None):
+    records = [
         {"key": f"{folder}/{kind}", "role": role, "kind": kind,
          "name": f"{title} — {LEVEL_LABELS[role]}", "level": LEVEL_LABELS[role]}
         for role, folder in LEVEL_FOLDERS.items() for kind, title in KINDS
     ]
+    if db is not None:
+        for row in db.execute("SELECT * FROM uploaded_files WHERE status='approved' ORDER BY id"):
+            records.append({"key": f"upload/{row['id']}", "role": row["role"],
+                            "kind": row["kind"], "name": row["filename"],
+                            "level": LEVEL_LABELS[row["role"]], "stored_name": row["stored_name"]})
+    return records
 
 
-def item(key):
-    return next((record for record in catalog() if record["key"] == key), None)
+def item(key, db=None):
+    return next((record for record in catalog(db) if record["key"] == key), None)
 
 
 def can_open(db, user_id, item_key):
-    record = item(item_key)
+    record = item(item_key, db)
     person = db.execute("SELECT role,active,approval FROM users WHERE id=?", (user_id,)).fetchone()
     return bool(record and person and person["active"] and person["approval"] == "approved"
                 and LEVELS[person["role"]] >= LEVELS[record["role"]])
@@ -177,3 +195,63 @@ def add_remark(db, user_id, text):
 
 def pending_count(db):
     return db.execute("SELECT COUNT(*) FROM users WHERE active=1 AND approval='pending'").fetchone()[0]
+
+
+def file_requests(db):
+    return db.execute("""SELECT f.*,u.name AS owner_name FROM uploaded_files f
+                         LEFT JOIN users u ON u.id=f.owner_id
+                         WHERE f.status='pending' ORDER BY f.id""").fetchall()
+
+
+def add_file(db, source, role='visitor', owner_id=None, directory=False):
+    """Stage a copy; employee submissions stay invisible until administrator approval."""
+    from demo_files import ROOT
+    if role not in LEVELS:
+        raise ValueError("Неверный уровень доступа")
+    if owner_id is not None:
+        person = db.execute("SELECT active,approval FROM users WHERE id=?", (owner_id,)).fetchone()
+        if not person or not person['active'] or person['approval'] != 'approved':
+            raise PermissionError("Сначала войдите в систему")
+    path = Path(source)
+    if directory:
+        name, kind = str(source).strip(), 'folder'
+        if not name or '/' in name or '\\' in name or name in ('.', '..'):
+            raise ValueError("Введите название папки без знаков / и \\")
+    else:
+        if not path.is_file() or path.is_symlink():
+            raise ValueError("Выберите существующий файл")
+        name = path.name
+        kind = path.suffix.lower().lstrip('.')
+        if kind not in ('docx', 'xlsx', 'mp4', 'txt'):
+            raise ValueError("Поддерживаются файлы Word (.docx), Excel (.xlsx), MP4 и TXT")
+    stored = uuid.uuid4().hex + ('.' + kind if kind != 'folder' else '')
+    target = ROOT / 'uploads' / stored
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if directory:
+        target.mkdir()
+    else:
+        shutil.copyfile(path, target)
+    try:
+        with db:
+            cursor = db.execute("""INSERT INTO uploaded_files
+                (filename,stored_name,kind,role,owner_id,status,created_at)
+                VALUES(?,?,?,?,?,?,?)""",
+                (name, stored, kind, role, owner_id,
+                 'pending' if owner_id is not None else 'approved', now()))
+        vision.log_event(db, 'file_requested' if owner_id else 'file_added', name, owner_id)
+        return cursor.lastrowid
+    except Exception:
+        target.rmdir() if directory else target.unlink(missing_ok=True)
+        raise
+
+
+def decide_file(db, file_id, approved, role='visitor'):
+    if role not in LEVELS:
+        raise ValueError("Неверный уровень доступа")
+    with db:
+        row = db.execute("SELECT * FROM uploaded_files WHERE id=? AND status='pending'", (file_id,)).fetchone()
+        if row is None:
+            raise ValueError("Заявка уже обработана")
+        db.execute("UPDATE uploaded_files SET status=?,role=? WHERE id=?",
+                   ('approved' if approved else 'rejected', role, file_id))
+    vision.log_event(db, 'file_approved' if approved else 'file_rejected', row['filename'], row['owner_id'])
