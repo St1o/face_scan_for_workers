@@ -8,13 +8,9 @@ from __future__ import annotations
 import argparse
 from collections import deque
 from datetime import datetime, timezone
-import getpass
-import hashlib
-import hmac
 import json
 import os
 from pathlib import Path
-import secrets
 import sqlite3
 import time
 
@@ -57,51 +53,14 @@ def connect():
             detail TEXT NOT NULL
         );
     """)
+    existing_columns = {
+        row["name"] for row in connection.execute("PRAGMA table_info(users)")
+    }
+    for column in ("phone", "birth_date"):
+        if column not in existing_columns:
+            connection.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     connection.commit()
     return connection
-
-
-def make_password(password):
-    salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310000)
-    return salt.hex() + ":" + digest.hex()
-
-
-def password_valid(password, record):
-    try:
-        salt_hex, digest_hex = record.split(":")
-        expected = bytes.fromhex(digest_hex)
-        actual = hashlib.pbkdf2_hmac(
-            "sha256", password.encode(), bytes.fromhex(salt_hex), 310000
-        )
-        return hmac.compare_digest(actual, expected)
-    except (ValueError, AttributeError):
-        return False
-
-
-def setup(connection):
-    if connection.execute("SELECT 1 FROM settings WHERE key='admin_hash'").fetchone():
-        raise ValueError("Administrator password already exists")
-    password = getpass.getpass("New administrator password (at least 12 characters): ")
-    repeated = getpass.getpass("Repeat password: ")
-    if len(password) < 12 or password != repeated:
-        raise ValueError("Passwords differ or are shorter than 12 characters")
-    connection.execute(
-        "INSERT INTO settings(key,value) VALUES('admin_hash',?)",
-        (make_password(password),),
-    )
-    connection.commit()
-    print("Administrator password created.")
-
-
-def require_admin(connection):
-    row = connection.execute(
-        "SELECT value FROM settings WHERE key='admin_hash'"
-    ).fetchone()
-    if row is None:
-        raise ValueError("Run 'init' first")
-    if not password_valid(getpass.getpass("Administrator password: "), row["value"]):
-        raise PermissionError("Invalid password")
 
 
 def log_event(connection, kind, detail, user_id=None, zone=None):
@@ -114,6 +73,13 @@ def log_event(connection, kind, detail, user_id=None, zone=None):
 
 def allowed(role, zone):
     return role in ROLES and zone in ZONES and ROLES[role] >= ZONES[zone]
+
+
+def effective_level(roles):
+    """Deny access on absence/unknown; otherwise use the lowest visible role."""
+    if not roles or any(role not in ROLES for role in roles):
+        return -1
+    return min(ROLES[role] for role in roles)
 
 
 class Camera:
@@ -314,14 +280,9 @@ def enroll(connection, user_id, demo_2d):
 
 
 def run_client(connection, zone, demo_2d, max_distance):
-    if not connection.execute("SELECT 1 FROM settings WHERE key='admin_hash'").fetchone():
-        raise ValueError("Run 'init' first")
     camera = Camera(demo_2d)
     vision = Vision()
     vision.train(connection)
-    if not vision.trained:
-        camera.close()
-        raise ValueError("No enrolled users; add users and enroll them first")
     votes = deque(maxlen=7)
     smiles = 0
     last_decision = ("", 0.0)
@@ -464,8 +425,7 @@ def scan3d(connection, user_id, output):
 
 def main():
     parser = argparse.ArgumentParser(description="Deep Vision local prototype")
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("init", help="Set initial administrator password")
+    sub = parser.add_subparsers(dest="command")
     add = sub.add_parser("add-user")
     add.add_argument("name")
     add.add_argument("--role", choices=ROLES, default="worker")
@@ -490,14 +450,15 @@ def main():
     client.add_argument("--demo-2d", action="store_true")
     client.add_argument("--max-distance", type=float, default=DEFAULT_MAX_DISTANCE)
     args = parser.parse_args()
+    if args.command is None:
+        from app import main as start_gui
+        start_gui()
+        return
     connection = connect()
     try:
-        if args.command == "init":
-            setup(connection)
-        elif args.command == "run":
+        if args.command == "run":
             run_client(connection, args.zone, args.demo_2d, args.max_distance)
         else:
-            require_admin(connection)
             if args.command == "add-user":
                 name = args.name.strip()
                 if not name:
