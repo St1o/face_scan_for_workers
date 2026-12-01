@@ -16,11 +16,11 @@ git clone https://github.com/St1o/face_scan_for_workers.git
 
 ~~~powershell
 py -3.10 -m venv .venv
-.venv\Scripts\python.exe -m pip install --upgrade pip
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ~~~
 
-Откройте **File → Settings → Project: face_scan_for_workers → Python Interpreter → Add Interpreter → Existing environment**. Выберите `<папка проекта>\.venv\Scripts\python.exe`. Проверьте, что справа указано Python 3.10.
+Откройте **File → Settings → Project: face_scan_for_workers → Python Interpreter → Add Interpreter → Existing environment**. Выберите `<папка проекта>\.\.venv\Scripts\python.exe`. Проверьте, что справа указано Python 3.10.
 
 Если команды `py -3.10` нет, укажите полный путь к установленному `python.exe` версии 3.10. Для камеры RealSense вместо последней команды используйте `-r requirements-3d.txt`. Для обычной веб-камеры устанавливать RealSense не нужно.
 
@@ -29,11 +29,11 @@ py -3.10 -m venv .venv
 В том же терминале:
 
 ~~~powershell
-.venv\Scripts\python.exe deep_vision.py init
-.venv\Scripts\python.exe deep_vision.py add-user "Алексей" --role admin
-.venv\Scripts\python.exe deep_vision.py list-users
-.venv\Scripts\python.exe deep_vision.py enroll 1 --demo-2d
-.venv\Scripts\python.exe deep_vision.py run --zone workplace --demo-2d
+.\.venv\Scripts\python.exe deep_vision.py init
+.\.venv\Scripts\python.exe deep_vision.py add-user "Алексей" --role admin
+.\.venv\Scripts\python.exe deep_vision.py list-users
+.\.venv\Scripts\python.exe deep_vision.py enroll 1 --demo-2d
+.\.venv\Scripts\python.exe deep_vision.py run --zone workplace --demo-2d
 ~~~
 
 Номер в команде `enroll` возьмите из ответа `add-user`, если он отличается от 1. При регистрации лица нажмите пробел восемь раз, меняя положение головы. После запуска клиента появится отдельное окно камеры; **Q** закрывает его.
@@ -42,13 +42,13 @@ py -3.10 -m venv .venv
 
 - **Script path:** `deep_vision.py` в папке проекта;
 - **Parameters:** `run --zone workplace --demo-2d`;
-- **Python interpreter:** созданный `.venv\Scripts\python.exe`;
+- **Python interpreter:** созданный `.\.venv\Scripts\python.exe`;
 - **Working directory:** папка проекта.
 
 Для тестов в терминале:
 
 ~~~powershell
-.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ~~~
 
 ## Обновление проекта
