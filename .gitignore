@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-tk/
+deep_vision_content/
 deep_vision.sqlite3
 *.sqlite3
 *.sqlite3-*
