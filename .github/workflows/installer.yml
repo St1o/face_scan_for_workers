@@ -44,8 +44,8 @@ jobs:
       - name: Check bundled application and storage
         shell: pwsh
         run: |
-          & .\dist\DeepVision\DeepVision.exe --self-test
-          if ($LASTEXITCODE -ne 0) {
+          $result = Start-Process -FilePath (Resolve-Path .\dist\DeepVision\DeepVision.exe) -ArgumentList "--self-test" -Wait -PassThru
+          if ($result.ExitCode -ne 0) {
             $errorLog = Join-Path $env:LOCALAPPDATA "DeepVision\startup-error.txt"
             if (Test-Path $errorLog) { Get-Content $errorLog }
             throw "The bundled application failed"
@@ -64,8 +64,8 @@ jobs:
           $setup = Resolve-Path .\dist-installer\DeepVision-Setup.exe
           $proc = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$install`"" -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Installer returned $($proc.ExitCode)" }
-          & (Join-Path $install "DeepVision.exe") --self-test
-          if ($LASTEXITCODE -ne 0) { throw "Installed application failed" }
+          $checked = Start-Process -FilePath (Join-Path $install "DeepVision.exe") -ArgumentList "--self-test" -Wait -PassThru
+          if ($checked.ExitCode -ne 0) { throw "Installed application failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: DeepVision-Windows-Setup
