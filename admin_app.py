@@ -7,13 +7,17 @@ from tkinter import filedialog, messagebox, ttk
 import deep_vision as vision
 import demo_files
 import platform_data as data
+import ui_style
 
 
 class AdminApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Deep Vision — администратор")
-        self.root.geometry("1190x760")
+        self.root.geometry("1200x790")
+        self.root.minsize(980, 650)
+        ui_style.apply(self.root)
+        ui_style.help_menu(self.root, ui_style.ADMIN_HELP)
         self.db = data.connect()
         demo_files.ensure_files()
         self.shown_pending = set()
@@ -25,7 +29,9 @@ class AdminApp:
 
     def _build_ui(self):
         self.alert = tk.StringVar(value="Заявок на доступ: 0")
-        ttk.Label(self.root, textvariable=self.alert, font=("Arial", 13)).pack(
+        ttk.Label(self.root, text="DEEP VISION · АДМИНИСТРАТОР", foreground=ui_style.BLUE,
+                  font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(12, 0))
+        ttk.Label(self.root, textvariable=self.alert, font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=14, pady=10
         )
         self.tabs = ttk.Notebook(self.root)
@@ -55,7 +61,7 @@ class AdminApp:
         self.role = ttk.Combobox(controls, values=list(data.LEVEL_LABELS.values()),
                                  state="readonly", width=13)
         self.role.pack(side="left", padx=6)
-        ttk.Button(controls, text="Назначить / изменить", command=self._approve).pack(side="left", padx=5)
+        ttk.Button(controls, text="Назначить / изменить", style="Accent.TButton", command=self._approve).pack(side="left", padx=5)
         ttk.Button(controls, text="Карточка и история", command=self._details).pack(side="left", padx=5)
         ttk.Button(controls, text="Снять лицо", command=self._enroll).pack(side="left", padx=5)
         ttk.Button(controls, text="Удалить", command=self._disable).pack(side="left", padx=5)
@@ -105,7 +111,7 @@ class AdminApp:
                                       values=list(data.LEVEL_LABELS.values()))
         self.file_role.set("Низкий")
         self.file_role.pack(side="left", padx=8)
-        ttk.Button(upload_controls, text="Добавить файл", command=self._add_file).pack(side="left", padx=5)
+        ttk.Button(upload_controls, text="Добавить файл", style="Accent.TButton", command=self._add_file).pack(side="left", padx=5)
         ttk.Button(upload_controls, text="Создать папку", command=self._add_folder).pack(side="left", padx=5)
         ttk.Label(uploads_tab, text="Заявки сотрудников: выберите строку, назначьте уровень и примите решение.").pack(anchor="w", pady=10)
         self.requests = ttk.Treeview(uploads_tab, columns=("id", "owner", "filename"), show="headings", height=12)
