@@ -20,7 +20,7 @@ py -3.10 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ~~~
 
-Откройте **File → Settings → Project: face_scan_for_workers → Python Interpreter → Add Interpreter → Existing environment**. Выберите `<папка проекта>\.\.venv\Scripts\python.exe`. Проверьте, что справа указано Python 3.10.
+Откройте **File → Settings → Project: face_scan_for_workers → Python Interpreter → Add Interpreter → Existing environment**. Выберите `<папка проекта>\.venv\Scripts\python.exe`. Проверьте, что справа указано Python 3.10.
 
 Если команды `py -3.10` нет, укажите полный путь к установленному `python.exe` версии 3.10. Для камеры RealSense вместо последней команды используйте `-r requirements-3d.txt`. Для обычной веб-камеры устанавливать RealSense не нужно.
 
