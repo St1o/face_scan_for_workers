@@ -2,9 +2,11 @@
 from pathlib import Path
 import subprocess
 import sys
+import traceback
 import tkinter as tk
 from tkinter import messagebox, ttk
 import ui_style
+from runtime_data import data_dir
 
 
 def launch(script):
@@ -73,4 +75,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        if getattr(sys, "frozen", False):
+            (data_dir() / "startup-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+        raise
