@@ -1,58 +1,22 @@
-# Запуск в PyCharm 2021.2.2 с Python 3.10 (Windows)
+# Как запустить Deep Vision в PyCharm 2021.2.2
 
-## Забрать проект с GitHub
+У тебя Python 3.10 и Windows. Для первого запуска нужна только обычная веб-камера. Пароль, отдельные учётные записи и команда `init` не нужны.
 
-Откройте терминал Windows в каталоге, где хотите хранить проект:
+1. Открой проект `face_scan_for_workers` в PyCharm. Если его ещё нет на компьютере, выбери **Get from VCS** и вставь `https://github.com/St1o/face_scan_for_workers.git`. Если папка уже есть, открой вкладку **Terminal** в ней и введи `git pull`.
+2. В терминале **один раз** создай окружение и установи библиотеки:
 
-~~~powershell
-git clone https://github.com/St1o/face_scan_for_workers.git
-~~~
+   ```powershell
+   py -3.10 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
 
-В PyCharm выберите **File → Open** и укажите папку `face_scan_for_workers`. Если проект уже скачан, откройте его существующую папку и выполните `git pull` во вкладке **Terminal** PyCharm.
+3. В PyCharm укажи интерпретатор: **File → Settings → Project → Python Interpreter → Add → Existing environment**; выбери файл `<папка проекта>\.venv\Scripts\python.exe`.
+4. Открой `app.py`, нажми по нему правой кнопкой и выбери **Run 'app'**. В следующие разы достаточно зелёной кнопки запуска. Второй вариант в терминале: `.\.venv\Scripts\python.exe app.py`.
 
-## Настроить Python 3.10
+При первом запуске откроется окно с камерой и пустой базой. Это нормально: программа не знает лиц до регистрации. Чтобы проверить распознавание, впиши своё имя в карточке справа, выбери уровень и нажми **«Снять лицо и добавить»**. Программа сама снимет восемь кадров, затем покажет тебя во вкладке «Сотрудники». Во вкладке «Проверка доступа» права меняются автоматически, когда лицо видно или исчезает. Для обычного запуска повторять регистрацию не нужно.
 
-Во вкладке **Terminal** PyCharm выполните:
+Команду `init` больше не запускай: новая версия вообще не запрашивает пароль. Старая локальная база `deep_vision.sqlite3` может остаться: программа откроет её и добавит недостающие поля автоматически.
 
-~~~powershell
-py -3.10 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-~~~
+Для отдельного 3D-сканирования нужна совместимая камера Intel RealSense и зависимости из `requirements-3d.txt`. Обычная веб-камера работает без них. 3D-скан создаёт облако точек одного кадра; распознавание в обычном режиме использует RGB-изображение.
 
-Откройте **File → Settings → Project: face_scan_for_workers → Python Interpreter → Add Interpreter → Existing environment**. Выберите `<папка проекта>\.venv\Scripts\python.exe`. Проверьте, что справа указано Python 3.10.
-
-Если команды `py -3.10` нет, укажите полный путь к установленному `python.exe` версии 3.10. Для камеры RealSense вместо последней команды используйте `-r requirements-3d.txt`. Для обычной веб-камеры устанавливать RealSense не нужно.
-
-## Проверить запуск с обычной веб-камерой
-
-В том же терминале:
-
-~~~powershell
-.\.venv\Scripts\python.exe deep_vision.py init
-.\.venv\Scripts\python.exe deep_vision.py add-user "Алексей" --role admin
-.\.venv\Scripts\python.exe deep_vision.py list-users
-.\.venv\Scripts\python.exe deep_vision.py enroll 1 --demo-2d
-.\.venv\Scripts\python.exe deep_vision.py run --zone workplace --demo-2d
-~~~
-
-Номер в команде `enroll` возьмите из ответа `add-user`, если он отличается от 1. При регистрации лица нажмите пробел восемь раз, меняя положение головы. После запуска клиента появится отдельное окно камеры; **Q** закрывает его.
-
-Чтобы запускать клиент кнопкой **Run**, откройте **Run → Edit Configurations**, создайте конфигурацию **Python**, укажите:
-
-- **Script path:** `deep_vision.py` в папке проекта;
-- **Parameters:** `run --zone workplace --demo-2d`;
-- **Python interpreter:** созданный `.\.venv\Scripts\python.exe`;
-- **Working directory:** папка проекта.
-
-Для тестов в терминале:
-
-~~~powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-~~~
-
-## Обновление проекта
-
-Перед работой скачайте последние изменения: `git pull` в терминале PyCharm. Если менялся `requirements.txt`, повторите установку зависимостей. База `deep_vision.sqlite3` и ваши сканы остаются на вашем компьютере: они исключены из Git.
-
-**Ограничение:** `--demo-2d` работает без глубины и подходит только для проверки интерфейса и логики. Для 3D-сканирования нужен подключённый совместимый датчик RealSense. Он создаёт облако точек одного кадра, а не завершённую 3D-модель.
+Если камера не открылась, закрой приложения, которые её используют, и проверь доступ PyCharm/Python к камере в настройках Windows.

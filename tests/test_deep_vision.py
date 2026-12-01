@@ -1,5 +1,5 @@
-import os
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 
@@ -26,11 +26,26 @@ class DeepVisionTests(unittest.TestCase):
         self.assertTrue(dv.allowed("admin", "administration"))
         self.assertFalse(dv.allowed("other", "lobby"))
 
-    def test_password_check(self):
-        record = dv.make_password("correct password")
-        self.assertTrue(dv.password_valid("correct password", record))
-        self.assertFalse(dv.password_valid("wrong password", record))
-        self.assertFalse(dv.password_valid("anything", "invalid"))
+    def test_absent_unknown_or_multiple_faces_use_lowest_access(self):
+        self.assertEqual(dv.effective_level([]), -1)
+        self.assertEqual(dv.effective_level(["admin", None]), -1)
+        self.assertEqual(dv.effective_level(["admin", "worker"]), 1)
+        self.assertEqual(dv.effective_level(["worker", "visitor"]), 0)
+
+    def test_existing_database_gains_employee_fields(self):
+        old_path = Path(self.tmp.name) / "old.sqlite3"
+        old = sqlite3.connect(old_path)
+        old.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, role TEXT, active INTEGER)")
+        old.execute("INSERT INTO users(name,role,active) VALUES('Alexey','worker',1)")
+        old.commit()
+        old.close()
+        dv.DB_PATH = old_path
+        upgraded = dv.connect()
+        try:
+            row = upgraded.execute("SELECT name,phone,birth_date FROM users").fetchone()
+            self.assertEqual(tuple(row), ("Alexey", "", ""))
+        finally:
+            upgraded.close()
 
     def test_deleting_user_removes_samples(self):
         with self.db:
