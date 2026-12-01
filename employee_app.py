@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import cv2
 
@@ -49,6 +49,7 @@ class EmployeeApp:
         self.camera_label = ttk.Label(self.root, text="Камера выключена")
         self.camera_label.pack(pady=5)
         buttons = ttk.Frame(self.root)
+        self.login_controls = buttons
         buttons.pack(pady=12)
         self.login_button = ttk.Button(buttons, text="Вход", command=self.login)
         self.login_button.pack(side="left", padx=8)
@@ -80,7 +81,23 @@ class EmployeeApp:
         ttk.Button(self.files_frame, text="Открыть выбранный файл", command=self.open_selected).pack(
             anchor="e", pady=8
         )
+        ttk.Button(self.files_frame, text="Предложить новый файл", command=self.request_file).pack(
+            anchor="e", pady=4
+        )
         ttk.Button(self.files_frame, text="Выйти", command=self.logout).pack(anchor="e")
+
+    def request_file(self):
+        if self.session_id is None:
+            return
+        path = filedialog.askopenfilename(parent=self.root, title="Выберите файл для заявки",
+            filetypes=[("Документы и видео", "*.docx *.xlsx *.mp4 *.txt")])
+        if path:
+            try:
+                data.add_file(self.db, path, owner_id=self.user_id)
+            except (ValueError, OSError, PermissionError) as exc:
+                messagebox.showwarning("Новый файл", str(exc))
+            else:
+                messagebox.showinfo("Новый файл", "Файл отправлен администратору. Он появится после одобрения.")
 
     def _start_camera(self):
         if self.camera is None:
@@ -198,6 +215,8 @@ class EmployeeApp:
                     self.user_id = user_id
                     self.session_id = data.start_session(self.db, user_id)
                     self.status.set(f"Вход выполнен: {person['name']} · {data.LEVEL_LABELS[person['role']]}")
+                    self.login_controls.pack_forget()
+                    self.camera_label.pack_forget()
                     self._refresh_files()
                     self.files_frame.pack(fill="both", expand=True, padx=20, pady=8)
                 return
@@ -213,7 +232,7 @@ class EmployeeApp:
             self.files.delete(child)
         if self.user_id is None:
             return
-        for record in data.catalog():
+        for record in data.catalog(self.db):
             if data.can_open(self.db, self.user_id, record["key"]):
                 self.files.insert("", "end", iid=record["key"],
                                   values=(record["name"], record["level"]))
@@ -232,17 +251,20 @@ class EmployeeApp:
             return
         self.open_key = key
         self.viewer = tk.Toplevel(self.root)
-        self.viewer.title(data.item(key)["name"])
+        self.viewer.title(data.item(key, self.db)["name"])
         self.viewer.geometry("700x460")
         self.viewer.protocol("WM_DELETE_WINDOW", self._close_viewer)
-        if data.item(key)["kind"] == "mp4":
-            self.video = cv2.VideoCapture(str(demo_files.path_for(key)))
+        if data.item(key, self.db)["kind"] == "mp4":
+            self.video = cv2.VideoCapture(str(demo_files.path_for(key, self.db)))
             self.video_label = ttk.Label(self.viewer)
             self.video_label.pack(expand=True)
             self._video_frame()
         else:
             text = tk.Text(self.viewer, wrap="word", font=("Arial", 13))
-            text.insert("1.0", demo_files.preview_text(key))
+            try:
+                text.insert("1.0", demo_files.preview_text(key, self.db))
+            except (OSError, ValueError, KeyError) as exc:
+                text.insert("1.0", f"Не удалось прочитать файл: {exc}")
             text.configure(state="disabled")
             text.pack(fill="both", expand=True, padx=12, pady=12)
         ttk.Button(self.viewer, text="Закрыть файл", command=self._close_viewer).pack(pady=6)
@@ -299,6 +321,8 @@ class EmployeeApp:
             data.end_session(self.db, self.session_id)
         self.session_id = self.user_id = None
         self.files_frame.pack_forget()
+        self.camera_label.pack(pady=5)
+        self.login_controls.pack(pady=12)
         self.status.set("Вы вышли. Для входа нажмите «Вход».")
 
     def close(self):

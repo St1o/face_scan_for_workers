@@ -34,6 +34,8 @@ class AdminApp:
         permissions_tab = ttk.Frame(self.tabs, padding=10)
         self.tabs.add(people_tab, text="Персонал и статусы")
         self.tabs.add(permissions_tab, text="Доступ к файлам")
+        uploads_tab = ttk.Frame(self.tabs, padding=10)
+        self.tabs.add(uploads_tab, text="Новые файлы")
 
         self.people = ttk.Treeview(
             people_tab, columns=("id","name","role","approval","online","file"),
@@ -95,6 +97,61 @@ class AdminApp:
         ttk.Label(permissions_tab, text="При повышении уровня доступны также файлы нижних уровней."
                   ).pack(anchor="w", pady=6)
 
+        ttk.Label(uploads_tab, text="Добавить файл или папку. Уровень задаёт администратор.").pack(anchor="w", pady=6)
+        upload_controls = ttk.Frame(uploads_tab)
+        upload_controls.pack(fill="x", pady=6)
+        ttk.Label(upload_controls, text="Уровень файла:").pack(side="left")
+        self.file_role = ttk.Combobox(upload_controls, state="readonly", width=13,
+                                      values=list(data.LEVEL_LABELS.values()))
+        self.file_role.set("Низкий")
+        self.file_role.pack(side="left", padx=8)
+        ttk.Button(upload_controls, text="Добавить файл", command=self._add_file).pack(side="left", padx=5)
+        ttk.Button(upload_controls, text="Создать папку", command=self._add_folder).pack(side="left", padx=5)
+        ttk.Label(uploads_tab, text="Заявки сотрудников: выберите строку, назначьте уровень и примите решение.").pack(anchor="w", pady=10)
+        self.requests = ttk.Treeview(uploads_tab, columns=("id", "owner", "filename"), show="headings", height=12)
+        for key, label, width in (("id", "ID", 60), ("owner", "Сотрудник", 210), ("filename", "Файл", 420)):
+            self.requests.heading(key, text=label)
+            self.requests.column(key, width=width)
+        self.requests.pack(fill="both", expand=True)
+        decision = ttk.Frame(uploads_tab)
+        decision.pack(anchor="e", pady=8)
+        ttk.Button(decision, text="Разрешить", command=lambda: self._decide_file(True)).pack(side="left", padx=5)
+        ttk.Button(decision, text="Отклонить", command=lambda: self._decide_file(False)).pack(side="left", padx=5)
+
+    def _chosen_file_role(self):
+        return next((key for key, label in data.LEVEL_LABELS.items() if label == self.file_role.get()), "visitor")
+
+    def _add_file(self):
+        path = filedialog.askopenfilename(parent=self.root, title="Выберите файл",
+            filetypes=[("Документы и видео", "*.docx *.xlsx *.mp4 *.txt")])
+        if path:
+            try:
+                data.add_file(self.db, path, role=self._chosen_file_role())
+            except (OSError, ValueError) as exc:
+                messagebox.showwarning("Добавление файла", str(exc))
+            self._refresh()
+
+    def _add_folder(self):
+        from tkinter import simpledialog
+        name = simpledialog.askstring("Новая папка", "Название папки:", parent=self.root)
+        if name is not None:
+            try:
+                data.add_file(self.db, name, role=self._chosen_file_role(), directory=True)
+            except (OSError, ValueError) as exc:
+                messagebox.showwarning("Создание папки", str(exc))
+            self._refresh()
+
+    def _decide_file(self, approved):
+        selection = self.requests.selection()
+        if not selection:
+            messagebox.showinfo("Заявки", "Выберите файл в списке заявок")
+            return
+        try:
+            data.decide_file(self.db, int(selection[0]), approved, self._chosen_file_role())
+        except ValueError as exc:
+            messagebox.showwarning("Заявки", str(exc))
+        self._refresh()
+
     def _refresh(self):
         selected = self.selected_id
         online = data.online_sessions(self.db)
@@ -102,7 +159,7 @@ class AdminApp:
             self.people.delete(row)
         for person in self.db.execute("SELECT * FROM users WHERE active=1 ORDER BY id DESC"):
             session = online.get(person["id"])
-            file_record = data.item(session["current_file"]) if session and session["current_file"] else None
+            file_record = data.item(session["current_file"], self.db) if session and session["current_file"] else None
             self.people.insert("", "end", iid=str(person["id"]), values=(
                 person["id"], person["name"], data.LEVEL_LABELS[person["role"]],
                 "Ожидает" if person["approval"] == "pending" else "Выдан",
@@ -111,7 +168,12 @@ class AdminApp:
         if selected is not None and self.people.exists(str(selected)):
             self.people.selection_set(str(selected))
         self._refresh_permissions()
-        self.alert.set(f"Новых заявок: {data.pending_count(self.db)}")
+        for row in self.requests.get_children():
+            self.requests.delete(row)
+        for row in data.file_requests(self.db):
+            self.requests.insert("", "end", iid=str(row["id"]),
+                                 values=(row["id"], row["owner_name"], row["filename"]))
+        self.alert.set(f"Новых сотрудников: {data.pending_count(self.db)} · Заявок на файлы: {len(data.file_requests(self.db))}")
 
     def _select(self, _event=None):
         selection = self.people.selection()
@@ -133,7 +195,7 @@ class AdminApp:
         if not person:
             return
         self.permission_title.set(f"{person['name']} · {data.LEVEL_LABELS[person['role']]}")
-        for record in data.catalog():
+        for record in data.catalog(self.db):
             self.permission_table.insert("", "end", values=(
                 record["name"], record["level"],
                 "Есть" if data.can_open(self.db, self.selected_id, record["key"]) else "Нет"
@@ -210,7 +272,7 @@ class AdminApp:
         for event in self.db.execute(
             "SELECT at,item_key,action FROM file_history WHERE user_id=? ORDER BY id DESC", (user_id,)
         ):
-            item = data.item(event["item_key"])
+            item = data.item(event["item_key"], self.db)
             lines.append(f"{event['at']} | Открыт: {item['name'] if item else event['item_key']}")
         if len(lines) == 2:
             lines.append("Файлы пока не открывались")
@@ -218,7 +280,19 @@ class AdminApp:
         for event in self.db.execute(
             "SELECT timestamp,kind,detail FROM events WHERE user_id=? ORDER BY id DESC", (user_id,)
         ):
-            lines.append(f"{event['timestamp']} | {event['kind']} | {event['detail']}")
+            labels = {"login": "Вход по лицу", "logout": "Выход", "role_changed": "Изменён уровень доступа",
+                      "face_enrolled": "Сохранено лицо", "registration": "Регистрация", "deactivated": "Доступ отключён",
+                      "remark": "Замечание", "file_requested": "Запрос на добавление файла",
+                      "file_added": "Добавлен файл", "file_approved": "Файл одобрен", "file_rejected": "Файл отклонён",
+                      "enrolled": "Добавлен сотрудник", "smile_signal": "Обнаружена улыбка",
+                      "access_granted": "Доступ разрешён", "access_denied": "Доступ запрещён",
+                      "scan3d": "Трёхмерное сканирование"}
+            detail = {"Face verified": "Лицо подтверждено", "Employee signed out": "Сотрудник вышел",
+                      "Face samples saved": "Сохранены снимки лица", "New employee profile": "Новый сотрудник",
+                      "Administrator removed user": "Администратор отключил доступ",
+                      "Added from desktop app": "Добавлен через приложение",
+                      "Smile detected": "Обнаружена улыбка"}.get(event['detail'], event['detail'])
+            lines.append(f"{event['timestamp']} | {labels.get(event['kind'], event['kind'])} | {detail}")
         lines.extend(("", "Замечания:"))
         for note in self.db.execute("SELECT at,text FROM remarks WHERE user_id=? ORDER BY id DESC", (user_id,)):
             lines.append(f"{note['at']} | {note['text']}")

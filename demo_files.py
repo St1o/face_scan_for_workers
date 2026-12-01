@@ -50,19 +50,23 @@ def ensure_files():
             path.write_bytes(base64.b64decode(_VIDEO_BASE64))
 
 
-def path_for(key):
-    record = item(key)
+def path_for(key, db=None):
+    record = item(key, db)
     if record is None:
         raise ValueError("Неизвестный файл")
+    if "stored_name" in record:
+        return ROOT / "uploads" / record["stored_name"]
     folder = ROOT / LEVEL_FOLDERS[record["role"]]
     return folder / ("folder" if record["kind"] == "folder" else f"sample.{record['kind']}")
 
 
-def preview_text(key):
-    record = item(key)
-    path = path_for(key)
+def preview_text(key, db=None):
+    record = item(key, db)
+    path = path_for(key, db)
     if record["kind"] == "folder":
         return "Содержимое папки:\n" + "\n".join(child.name for child in path.iterdir())
+    if record["kind"] == "txt":
+        return path.read_text(encoding="utf-8", errors="replace")
     with zipfile.ZipFile(path) as z:
         if record["kind"] == "docx":
             root = ET.fromstring(z.read("word/document.xml"))
