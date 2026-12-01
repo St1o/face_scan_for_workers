@@ -135,7 +135,8 @@ class Camera:
             config = rs.config()
             config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, 30)
             config.enable_stream(rs.stream.depth, 640, 480, rs.format.z16, 30)
-            self.pipeline.start(config)
+            profile = self.pipeline.start(config)
+            self.intrinsics = profile.get_stream(rs.stream.color).as_video_stream_profile().get_intrinsics()
             self.align = rs.align(rs.stream.color)
 
     def read(self):
@@ -398,6 +399,69 @@ def run_client(connection, zone, demo_2d, max_distance):
         cv2.destroyAllWindows()
 
 
+def scan3d(connection, user_id, output):
+    """Save an aligned RGB-D face point cloud as a PLY file."""
+    user = connection.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if user is None:
+        raise ValueError("User ID not found")
+    camera = Camera(demo_2d=False)
+    vision = Vision()
+    try:
+        while True:
+            frame, depth = camera.read()
+            if frame is None:
+                continue
+            gray, boxes = vision.detect(frame)
+            if len(boxes) == 1:
+                x,y,w,h = (int(v) for v in boxes[0])
+                cv2.rectangle(frame,(x,y),(x+w,y+h),(0,200,0),2)
+            cv2.putText(frame, "One face | SPACE: save  Q: cancel",
+                        (10,25),cv2.FONT_HERSHEY_SIMPLEX,0.6,(0,255,255),2)
+            cv2.imshow("Deep Vision: 3D scan",frame)
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord("q"):
+                raise KeyboardInterrupt("Scan cancelled")
+            if key != 32 or len(boxes) != 1 or depth_profile(depth, boxes[0]) is None:
+                continue
+            x,y,w,h = (int(v) for v in boxes[0])
+            central = depth[y+h//4:y+3*h//4,x+w//4:x+3*w//4]
+            valid = central[(central > 0.2) & (central < 3.0)]
+            if len(valid) < 20:
+                continue
+            reference = float(np.median(valid))
+            vertices = []
+            for row in range(y+h//8, y+7*h//8, 3):
+                for col in range(x+w//8, x+7*w//8, 3):
+                    z = float(depth[row,col])
+                    if z < 0.2 or z > 3.0 or abs(z-reference) > 0.15:
+                        continue
+                    px,py,pz = camera.rs.rs2_deproject_pixel_to_point(
+                        camera.intrinsics,[col,row],z
+                    )
+                    blue,green,red = (int(v) for v in frame[row,col])
+                    vertices.append((px,py,pz,red,green,blue))
+            if not vertices:
+                continue
+            target = Path(output) if output else (
+                Path("scans") / f"user-{user_id}-{datetime.now():%Y%m%d-%H%M%S}.ply"
+            )
+            target.parent.mkdir(parents=True,exist_ok=True)
+            with target.open("w",encoding="ascii") as ply:
+                ply.write("ply\nformat ascii 1.0\n")
+                ply.write(f"element vertex {len(vertices)}\n")
+                ply.write("property float x\nproperty float y\nproperty float z\n")
+                ply.write("property uchar red\nproperty uchar green\nproperty uchar blue\n")
+                ply.write("end_header\n")
+                for vertex in vertices:
+                    ply.write(" ".join(str(v) for v in vertex) + "\n")
+            log_event(connection,"scan3d",f"Point cloud: {target}; points: {len(vertices)}",user_id)
+            print(f"Saved {len(vertices)} 3D points to {target}")
+            return
+    finally:
+        camera.close()
+        cv2.destroyAllWindows()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Deep Vision local prototype")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -416,6 +480,9 @@ def main():
     register = sub.add_parser("enroll")
     register.add_argument("id", type=int)
     register.add_argument("--demo-2d", action="store_true")
+    scan = sub.add_parser("scan3d")
+    scan.add_argument("id", type=int)
+    scan.add_argument("--output")
     audit = sub.add_parser("audit")
     audit.add_argument("--limit", type=int, default=30)
     client = sub.add_parser("run")
@@ -464,6 +531,8 @@ def main():
                     raise ValueError("User ID not found")
             elif args.command == "enroll":
                 enroll(connection, args.id, args.demo_2d)
+            elif args.command == "scan3d":
+                scan3d(connection, args.id, args.output)
             elif args.command == "audit":
                 for row in connection.execute(
                     "SELECT * FROM events ORDER BY id DESC LIMIT ?",
