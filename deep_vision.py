@@ -16,8 +16,9 @@ import time
 
 import cv2
 import numpy as np
+from runtime_data import data_dir
 
-DB_PATH = Path(os.environ.get("DEEP_VISION_DB", "deep_vision.sqlite3"))
+DB_PATH = Path(os.environ.get("DEEP_VISION_DB", data_dir() / "deep_vision.sqlite3"))
 ROLES = {"visitor": 0, "worker": 1, "admin": 2}
 ZONES = {"lobby": 0, "workplace": 1, "administration": 2}
 FACE_SIZE = (160, 160)

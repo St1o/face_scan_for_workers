@@ -11,13 +11,17 @@ import cv2
 import deep_vision as vision
 import demo_files
 import platform_data as data
+import ui_style
 
 
 class EmployeeApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Deep Vision — сотрудник")
-        self.root.geometry("920x690")
+        self.root.geometry("980x720")
+        self.root.minsize(780, 590)
+        ui_style.apply(self.root)
+        ui_style.help_menu(self.root, ui_style.EMPLOYEE_HELP)
         self.db = data.connect()
         demo_files.ensure_files()
         self.camera = None
@@ -43,7 +47,9 @@ class EmployeeApp:
 
     def _ui(self):
         self.status = tk.StringVar(value="Нажмите «Вход», чтобы проверить лицо")
-        ttk.Label(self.root, textvariable=self.status, font=("Arial", 13), wraplength=850).pack(
+        ttk.Label(self.root, text="РАБОЧЕЕ МЕСТО · СОТРУДНИК", foreground=ui_style.BLUE,
+                  font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=20, pady=(16, 0))
+        ttk.Label(self.root, textvariable=self.status, font=("Segoe UI", 15, "bold"), wraplength=850).pack(
             anchor="w", padx=20, pady=16
         )
         self.camera_label = ttk.Label(self.root, text="Камера выключена")
@@ -51,7 +57,7 @@ class EmployeeApp:
         buttons = ttk.Frame(self.root)
         self.login_controls = buttons
         buttons.pack(pady=12)
-        self.login_button = ttk.Button(buttons, text="Вход", command=self.login)
+        self.login_button = ttk.Button(buttons, text="Вход", style="Accent.TButton", command=self.login)
         self.login_button.pack(side="left", padx=8)
         ttk.Button(buttons, text="Повторить", command=self.login).pack(side="left", padx=8)
         ttk.Button(buttons, text="Зарегистрироваться", command=self.registration_form).pack(
@@ -78,7 +84,7 @@ class EmployeeApp:
         self.files.column("level", width=170)
         self.files.pack(fill="both", expand=True)
         self.files.bind("<Double-1>", self.open_selected)
-        ttk.Button(self.files_frame, text="Открыть выбранный файл", command=self.open_selected).pack(
+        ttk.Button(self.files_frame, text="Открыть выбранный файл", style="Accent.TButton", command=self.open_selected).pack(
             anchor="e", pady=8
         )
         ttk.Button(self.files_frame, text="Предложить новый файл", command=self.request_file).pack(
